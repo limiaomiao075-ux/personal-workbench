@@ -112,14 +112,6 @@
     .recharge-month-control { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
     .recharge-month-control label { color:var(--muted); font-size:14px; font-weight:650; }
     .recharge-month-control select { min-height:40px; max-width:100%; padding:7px 34px 7px 10px; border:1px solid #aebdb8; border-radius:5px; background:#fff; color:var(--ink); font:inherit; }
-    .recharge-range-picker { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin:18px 0; padding:16px; border:1px solid var(--line); border-radius:6px; background:#fbfcfb; }
-    .recharge-range-picker[hidden] { display:none; }
-    .recharge-range-picker .field { flex:1 1 180px; }
-    .recharge-range-picker input[type=date] { width:100%; min-height:42px; padding:7px 10px; border:1px solid #aebdb8; border-radius:5px; background:#fff; color:var(--ink); }
-    .recharge-range-picker { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin:18px 0; padding:16px; border:1px solid var(--line); border-radius:6px; background:#fbfcfb; }
-    .recharge-range-picker[hidden] { display:none; }
-    .recharge-range-picker .field { flex:1 1 180px; }
-    .recharge-range-picker input[type=date] { width:100%; min-height:42px; padding:7px 10px; border:1px solid #aebdb8; border-radius:5px; background:#fff; color:var(--ink); }
     .recharge-comparison { min-width:0; padding:16px; border:1px solid var(--line); border-radius:6px; background:#fbfcfb; }
     .recharge-comparison h3 { margin:0; }
     .recharge-comparison>strong { display:block; margin-top:10px; font-size:22px; font-variant-numeric:tabular-nums; }
@@ -229,9 +221,9 @@
               <div class="stat"><b>日均金币</b><strong id="rechargeAverage">0</strong></div>
               <div class="stat"><b>总数不一致的天数</b><strong id="rechargeMismatch">0</strong></div>
             </div>
-            <div class="toolbar"><small id="rechargeRange"></small><button class="button secondary" id="copyRechargeButton" type="button">复制充值明细</button></div>
+            <div class="toolbar"><div><div class="recharge-month-control"><label for="rechargeMonth">选择分析月份</label><select id="rechargeMonth" aria-label="选择要分析的月份"></select></div><small id="rechargeRange"></small></div><button class="button secondary" id="copyRechargeButton" type="button">复制充值明细</button></div>
             <p class="recharge-note">总金币优先使用表内总数。渠道占比以三类金币之和为分母；累计人数按人次统计，跨日、跨渠道不去重。人均金币＝渠道金币÷渠道累计人次。数据仅在本地处理，刷新后需重新导入。</p>
-            <h3>周期环比</h3><p class="recharge-note">周环比锚定所选范围内最后一天所在的自然周，月环比按结束日期所在自然月计算；仅当本期和上期都已导入完整周期，才显示百分比。涨跌率＝（本期－上期）÷上期。</p><div class="recharge-comparisons" id="rechargeComparisons" aria-live="polite"></div>
+            <h3>周期环比</h3><p class="recharge-note">按周一至周日划分自然周，按每月 1 日至月末划分自然月。仅当本期和上期都已导入完整周期，才显示百分比；缺少日期时先补充数据。涨跌率＝（本期－上期）÷上期。</p><div class="recharge-comparisons" id="rechargeComparisons" aria-live="polite"></div>
             <h3>渠道汇总</h3><div class="recharge-channels" id="rechargeChannels"></div>
             <h3>每日金币趋势</h3><div class="recharge-legend" id="rechargeLegend"></div><div class="recharge-chart" id="rechargeChart"></div>
             <h3>每日明细与核对</h3><p class="recharge-note">差额＝表内总数－三类金币之和；差额不为 0 的行会标红。未提供总数时自动计算并注明。手机上可左右滑动查看图表和明细。</p>
@@ -405,7 +397,7 @@
     const rechargeKinds=[{key:'iap',name:'内购',color:'#146c5b'},{key:'agent',name:'代充',color:'#326bb3'},{key:'exchange',name:'兑换',color:'#a9690c'}];
     const rechargeValueKeys=rechargeKinds.flatMap(k=>[k.key+'People',k.key+'Coins']);
     const rechargeDecimal=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
-    let rechargeRows=[],rechargeViewRows=[],rechargeSelectionStart='',rechargeSelectionEnd='',rechargeBusy=false;
+    let rechargeRows=[],rechargeViewRows=[],rechargeSelectedMonth='',rechargeBusy=false;
     const rechargeStatus=(text,bad=false)=>{$('rechargeStatus').textContent=text;$('rechargeStatus').className='status'+(bad?' error':'');};
     function rechargeTextRows(text){
       text=String(text).replace(/^\uFEFF/,'');
@@ -522,9 +514,9 @@
       const priorStart=new Date(Date.UTC(year,month-2,1)),priorEnd=new Date(Date.UTC(year,month-1,0));
       return {key:start.toISOString().slice(0,7),start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),length:end.getUTCDate(),label:`${start.getUTCFullYear()}年${month}月`,priorStart:priorStart.toISOString().slice(0,10),priorEnd:priorEnd.toISOString().slice(0,10)};
     }
-    function rechargeComparison(type){
-      const focusRows=rechargeRows.filter(row=>{const date=rechargeFullDate(row.date);return date>=rechargeSelectionStart&&date<=rechargeSelectionEnd;});
-      const anchor=type==='month'&&rechargeSelectionEnd?{date:`${rechargeSelectionEnd.slice(0,7)}-01`}:focusRows.at(-1),dated=rechargeRows.map(row=>({row,period:rechargePeriod(row,type)})),latest=anchor?rechargePeriod(anchor,type):null;
+    function rechargeComparison(type,focusMonth=rechargeSelectedMonth){
+      const focusRows=focusMonth?rechargeRows.filter(row=>rechargeMonthKey(row.date)===focusMonth):rechargeRows;
+      const anchor=type==='month'&&focusMonth?{date:`${focusMonth}-01`}:focusRows.at(-1),dated=rechargeRows.map(row=>({row,period:rechargePeriod(row,type)})),latest=anchor?rechargePeriod(anchor,type):null;
       if(!latest)return {kind:type,status:'empty'};
       const currentRows=dated.filter(x=>x.period.key===latest.key),priorRows=dated.filter(x=>x.row.date>=latest.priorStart&&x.row.date<=latest.priorEnd);
       const prior=priorRows.length?priorRows[0].period:null,currentComplete=currentRows.length===latest.length,priorComplete=!!prior&&priorRows.length===prior.length;
@@ -596,12 +588,15 @@
       $('rechargeChart').innerHTML=svg+'</svg>';
     }
     function renderRecharge(){
-      rechargeViewRows=rechargeRows.filter(row=>{const date=rechargeFullDate(row.date);return date>=rechargeSelectionStart&&date<=rechargeSelectionEnd;});
-      if(!rechargeViewRows.length)throw Error('所选日期范围内没有可分析的数据，请调整起止日期。');
+      const months=[...new Set(rechargeRows.map(row=>rechargeMonthKey(row.date)))].sort(),monthSelect=$('rechargeMonth');
+      if(!months.includes(rechargeSelectedMonth))rechargeSelectedMonth=months.at(-1)||'';
+      monthSelect.innerHTML=months.map(month=>`<option value="${month}">${month.slice(0,4)}年${Number(month.slice(5))}月</option>`).join('');monthSelect.value=rechargeSelectedMonth;
+      rechargeViewRows=rechargeRows.filter(row=>rechargeMonthKey(row.date)===rechargeSelectedMonth);
+      if(!rechargeViewRows.length)throw Error('没有可分析的充值数据。');
       const rows=rechargeViewRows,total=rechargeSum(rows.map(x=>x.total)),channelTotal=rechargeSum(rows.map(x=>x.computed)),mismatches=rows.filter(x=>x.difference!==0).length,calculated=rows.filter(x=>!x.supplied).length;
       $('rechargeTotal').textContent=money.format(total);$('rechargeDays').textContent=money.format(rows.length);$('rechargeAverage').textContent=rechargeDecimal.format(total/rows.length);$('rechargeMismatch').textContent=money.format(mismatches);
-      $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 所选范围 ${rows.length} 天${rows.some(row=>row.inferredYear)?' · 原表未注明年份，已根据星期行推算':''}${rows[0].date.length===5?' · 未提供年份，周期按当年日历计算':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
-      $('rechargeComparisons').innerHTML=['week','month'].map(type=>rechargeComparisonHtml(rechargeComparison(type))).join('');
+      $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 本月 ${rows.length} 天${rows.some(row=>row.inferredYear)?' · 原表未注明年份，已根据星期行推算':''}${rows[0].date.length===5?' · 未提供年份，周期按当年日历计算':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
+      $('rechargeComparisons').innerHTML=['week','month'].map(type=>rechargeComparisonHtml(rechargeComparison(type,rechargeSelectedMonth))).join('');
       $('rechargeChannels').innerHTML=rechargeKinds.map(k=>{const coins=rechargeSum(rows.map(x=>x[k.key+'Coins'])),people=rechargeSum(rows.map(x=>x[k.key+'People'])),share=channelTotal?coins/channelTotal*100:0;return `<div class="recharge-channel"><b><i class="recharge-dot" style="background:${k.color}"></i>${k.name}</b><strong>${money.format(coins)} <small>金币</small></strong><p>金币占比 ${share.toFixed(2)}%</p><div class="recharge-share" aria-hidden="true"><span style="width:${share}%;background:${k.color}"></span></div><p>累计 ${money.format(people)} 人次</p><p>人均金币 ${people?rechargeDecimal.format(coins/people):'—（人数为 0）'}</p></div>`;}).join('');
       $('rechargeBody').innerHTML=rows.map(row=>`<tr${row.difference?' class="over"':''}><td>${escape(row.date)}</td><td>${escape(row.period||'—')}</td>${rechargeValueKeys.map(key=>`<td class="number">${money.format(row[key])}</td>`).join('')}<td class="number">${money.format(row.total)}</td><td class="number">${money.format(row.difference)}</td><td>${row.difference?'总数不一致':row.supplied?'一致':'自动求和'}</td></tr>`).join('');
       rechargeChart();$('rechargeResult').hidden=false;
@@ -622,23 +617,16 @@
       if(!imported.length)throw Error(problems.find(message=>/缺少指标行|无法确定年份|总充值人数|总代储|兑换人数/.test(message))||'所有工作表均未找到可识别的充值数据行。');
       return {rows:imported,sheets:workbook.length-problems.length};
     }
-    function updateRechargeDateBounds(){
-      if(!rechargeRows.length)return;
-      const dates=rechargeRows.map(row=>rechargeFullDate(row.date)).sort(),start=$('rechargeStartDate'),end=$('rechargeEndDate');
-      start.min=dates[0];start.max=dates.at(-1);end.min=dates[0];end.max=dates.at(-1);
-      if(!rechargeSelectionStart||rechargeSelectionStart<dates[0]||rechargeSelectionStart>dates.at(-1))rechargeSelectionStart=dates[0];
-      if(!rechargeSelectionEnd||rechargeSelectionEnd<dates[0]||rechargeSelectionEnd>dates.at(-1))rechargeSelectionEnd=dates.at(-1);
-      start.value=rechargeSelectionStart;end.value=rechargeSelectionEnd;$('rechargeRangePicker').hidden=false;$('rechargeResult').hidden=true;
-    }
     async function importRecharge(source,label,isFile=false){
       if(rechargeBusy){rechargeStatus('正在读取上一份数据，请等待读取完成后再导入。');return;}rechargeBusy=true;
-      const controls=['analyzeRechargeButton','copyRechargeButton','runRechargeAnalysis'];controls.forEach(id=>$(id).disabled=true);
+      const controls=['analyzeRechargeButton','copyRechargeButton','rechargeMonth'];controls.forEach(id=>$(id).disabled=true);
       $('rechargeResult').setAttribute('aria-busy','true');rechargeStatus('正在本地读取充值数据…');
       try{
         let timer;const task=isFile?rechargeFileRows(source):Promise.resolve({rows:prepareRecharge(rechargeTextRows(source)),sheets:0});
         const imported=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('读取超过 45 秒。文件仍只在本地处理；请检查网络磁盘同步状态，或重新加载页面后重试。')),45000);})]).finally(()=>clearTimeout(timer)),merged=mergeRecharge(imported.rows);
-        rechargeRows=merged.rows;updateRechargeDateBounds();
-        rechargeStatus(`已读取${label}${isFile&&imported.sheets>1?`（检查 ${imported.sheets} 个工作表）`:''}，共 ${rechargeRows.length} 天。请先选开始、结束日期，再点击“开始分析”。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}`);
+        rechargeRows=merged.rows;renderRecharge();
+        const mismatches=rechargeViewRows.filter(row=>row.difference!==0).length;
+        rechargeStatus(`已分析${label}${isFile&&imported.sheets>1?`（读取 ${imported.sheets} 个充值工作表）`:''}，新增 ${merged.added} 天，累计 ${rechargeRows.length} 天。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}${mismatches?`所选月份有 ${mismatches} 天总数不一致，请查看标红明细。`:''}`,!!mismatches);
       }catch(e){rechargeStatus(`${e.message||'读取充值数据失败。'}${rechargeRows.length?' 当前保留上次成功导入的结果。':''}`,true);}
       finally{rechargeBusy=false;controls.forEach(id=>$(id).disabled=false);$('rechargeResult').removeAttribute('aria-busy');}
     }
@@ -648,12 +636,12 @@
     ['dragenter','dragover'].forEach(t=>rechargeZone.addEventListener(t,e=>{e.preventDefault();rechargeZone.classList.add('drag');}));
     ['dragleave','drop'].forEach(t=>rechargeZone.addEventListener(t,e=>{e.preventDefault();rechargeZone.classList.remove('drag');}));
     rechargeZone.addEventListener('drop',e=>{if(e.dataTransfer.files.length>1){rechargeStatus('请每次导入一份充值表，分析后可继续添加。',true);return;}const file=e.dataTransfer.files[0];if(file)importRecharge(file,file.name,true);});
-    $('runRechargeAnalysis').onclick=()=>{rechargeSelectionStart=$('rechargeStartDate').value;rechargeSelectionEnd=$('rechargeEndDate').value;if(!rechargeSelectionStart||!rechargeSelectionEnd){rechargeStatus('请选择开始日期和结束日期。',true);return;}if(rechargeSelectionStart>rechargeSelectionEnd){rechargeStatus('开始日期不能晚于结束日期。',true);return;}try{renderRecharge();rechargeStatus(`已完成 ${rechargeSelectionStart} 至 ${rechargeSelectionEnd} 的分析。`);}catch(e){rechargeStatus(e.message,true);}};
-    $('clearRechargeButton').onclick=()=>{rechargeRows=[];rechargeViewRows=[];rechargeSelectionStart='';rechargeSelectionEnd='';$('rechargeFileInput').value='';$('rechargePaste').value='';$('rechargeStartDate').value='';$('rechargeEndDate').value='';$('rechargeRangePicker').hidden=true;$('rechargeResult').hidden=true;['rechargeBody','rechargeChannels','rechargeChart','rechargeLegend','rechargeComparisons'].forEach(id=>$(id).replaceChildren());rechargeStatus('充值数据已清空，可以重新导入。');};
+    $('rechargeMonth').onchange=e=>{rechargeSelectedMonth=e.target.value;renderRecharge();};
+    $('clearRechargeButton').onclick=()=>{rechargeRows=[];rechargeViewRows=[];rechargeSelectedMonth='';$('rechargeFileInput').value='';$('rechargePaste').value='';$('rechargeMonth').replaceChildren();$('rechargeResult').hidden=true;['rechargeBody','rechargeChannels','rechargeChart','rechargeLegend','rechargeComparisons'].forEach(id=>$(id).replaceChildren());rechargeStatus('充值数据已清空，可以重新导入。');};
     $('copyRechargeButton').onclick=async()=>{
       const safeCell=v=>String(v).replace(/^[=+@-]/,"'$&").replace(/[\t\r\n]/g,' ');
       const text=['日期\t周期\t内购人数\t内购金币\t代充人数\t代充金币\t兑换人数\t兑换金币\t总金币\t差额\t核对',...rechargeViewRows.map(row=>[row.date,safeCell(row.period),...rechargeValueKeys.map(key=>row[key]),row.total,row.difference,row.difference?'总数不一致':row.supplied?'一致':'自动求和'].join('\t'))].join('\n');
-      try{await copyText(text);rechargeStatus(`已复制 ${rechargeSelectionStart} 至 ${rechargeSelectionEnd} 的 ${rechargeViewRows.length} 天明细，可粘贴回表格。`);}catch{rechargeStatus('复制失败，请检查浏览器是否允许复制。',true);}
+      try{await copyText(text);rechargeStatus(`已复制 ${rechargeSelectedMonth.slice(0,4)} 年 ${Number(rechargeSelectedMonth.slice(5))} 月 ${rechargeViewRows.length} 天的充值明细，可粘贴回表格。`);}catch{rechargeStatus('复制失败，请检查浏览器是否允许复制。',true);}
     };
     function summarize(rows, filename) {
       if(rows.length<2)throw Error('报表没有可用数据。'); const headerIndex=rows.findIndex(row=>row.some(v=>required.game.map(normalize).includes(normalize(v))));if(headerIndex<0)throw Error('未找到“游戏名称”列。请确认导出的是游戏统计报表。');const heads=rows[headerIndex].map(normalize); const find=names=>heads.findIndex(h=>names.map(normalize).includes(h)); const game=find(required.game), count=find(required.count), input=find(required.input), output=find(required.output); if([game,input,output].some(i=>i<0))throw Error('未找到“游戏名称、投入、产出”列。请确认导出的是游戏统计报表。');
