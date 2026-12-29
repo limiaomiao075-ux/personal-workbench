@@ -205,10 +205,10 @@
       </section>
 
       <section aria-labelledby="recharge-title">
-        <div class="section-head"><div><h2 id="recharge-title">5. 充值数据分析</h2><p>上传充值表或粘贴表格数据，查看内购、代充和兑换的汇总与每日趋势。</p></div></div>
+        <div class="section-head"><div><h2 id="recharge-title">5. 充值数据分析</h2><p>上传充值表或粘贴表格数据，支持日期横向排列、指标纵向排列的日报；查看内购、代充和兑换的汇总、趋势与周期环比。</p></div></div>
         <div class="panel">
           <div class="upload" id="rechargeDropZone"><div><p>拖入充值表，或从设备中选择文件</p><label class="file-label" for="rechargeFileInput">选择充值数据</label><input id="rechargeFileInput" type="file" accept=".csv,.tsv,.xls,.xlsx,text/csv,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div></div>
-          <p class="file-note">支持 XLSX、XLS、CSV、TSV；Excel 读取第一个工作表。兼容两层表头和合并的周期单元格。</p>
+          <p class="file-note">支持 XLSX、XLS、CSV、TSV；Excel 读取第一个工作表。兼容日期横向排列、指标纵向排列的日报，以及日期纵向排列、两层表头的报表。横向日报按「总充值人数→内购人数、总金币数→内购金币、代储人数与代储金币→代充、兑换人数与兑换金币→兑换」读取；如果没有代储/代充汇总行，会将 GP、华为、Pm 对应的人数或金币行相加。</p>
           <div class="recharge-paste"><label for="rechargePaste">或直接粘贴表格数据</label><textarea id="rechargePaste" wrap="off" spellcheck="false" aria-describedby="rechargePasteHint" placeholder="从 Excel 复制包含表头的数据后粘贴到这里。&#10;日期&#9;内购人数&#9;内购金币&#9;代充人数&#9;代充金币&#9;兑换人数&#9;兑换金币&#9;总金币"></textarea><p class="recharge-note" id="rechargePasteHint">请包含日期，以及内购、代充、兑换各自的人数和金币列。周期、总金币可选；总金币缺失时按三类金币之和计算。日期缺少年份时仅按月日分析。</p><div class="toolbar-actions"><button class="button" id="analyzeRechargeButton" type="button">分析粘贴数据</button><button class="button secondary" id="clearRechargeButton" type="button">清空充值数据</button></div></div>
           <p class="status" id="rechargeStatus" role="status" aria-live="polite"></p>
           <div class="recharge-result" id="rechargeResult" hidden>
@@ -436,6 +436,57 @@
       if(short&&validDateKey(2000,short[1],short[2]))return `${String(short[1]).padStart(2,'0')}-${String(short[2]).padStart(2,'0')}`;
       throw Error(`无法识别日期“${text}”，请使用 11月16日、11-16 或 2026-11-16。`);
     }
+    function rechargeWeekday(value){
+      const text=normalize(value).replace(/^星期|^礼拜|^周/,'');
+      return ({日:0,天:0,一:1,二:2,三:3,四:4,五:5,六:6})[text]??null;
+    }
+    function rechargeYearForColumns(dates,weekdays){
+      const yearNow=new Date().getFullYear(),candidates=[];
+      for(let year=yearNow-20;year<=yearNow+2;year++){
+        if(dates.every((date,i)=>{const [month,day]=date.split('-').map(Number),stamp=new Date(Date.UTC(year,month-1,day));return stamp.getUTCFullYear()===year&&stamp.getUTCMonth()===month-1&&stamp.getUTCDate()===day&&(weekdays[i]===null||(stamp.getUTCDay()===weekdays[i]));}))candidates.push(year);
+      }
+      if(!candidates.length)throw Error('日期与“星期”行不匹配，无法确定年份；请检查日期和星期是否对齐。');
+      return candidates.sort((a,b)=>Math.abs(a-yearNow)-Math.abs(b-yearNow)||b-a)[0];
+    }
+    function prepareRechargeTransposed(rows){
+      const metricAliases=[
+        ['iapPeople',['总充值人数']],['iapCoins',['总金币数','总充值金币','充值金币数']],
+        ['agentPeople',['代储人数','代充人数']],['agentCoins',['代储金币','代充金币']],
+        ['exchangePeople',['兑换人数']],['exchangeCoins',['兑换金币']]
+      ];
+      const datesHeader=rows.findIndex(row=>{
+        const label=normalize(row[0]??'');if(!['日期','统计日期','充值日期','date'].includes(label))return false;
+        return row.slice(1).filter(value=>{try{rechargeDate(value);return true;}catch{return false;}}).length>=2;
+      });
+      if(datesHeader<0)return null;
+      const dateColumns=[];
+      for(let column=1;column<(rows[datesHeader]||[]).length;column++){
+        try{dateColumns.push({column,date:rechargeDate(rows[datesHeader][column])});}catch{}
+      }
+      if(dateColumns.length<2)return null;
+      const labels=new Map();
+      for(let row=datesHeader+1;row<rows.length;row++){
+        const label=normalize(rows[row]?.[0]??'');
+        for(const [key,aliases] of metricAliases)if(aliases.some(alias=>normalize(alias)===label))labels.set(key,row);
+      }
+      const agentSources={agentPeople:['gp人数','华为人数','pm人数'],agentCoins:['gp金币','华为金币','pm金币']};
+      const sourceRows=Object.fromEntries(Object.entries(agentSources).map(([key,aliases])=>[key,aliases.map(alias=>labels.get('__source_'+alias)||rows.findIndex(row=>normalize(row?.[0]??'')===normalize(alias))).filter(index=>index>=0)]));
+      const missing=metricAliases.filter(([key,aliases])=>!labels.has(key)&&!(sourceRows[key]?.length)).map(([,aliases])=>aliases[0]);
+      if(missing.length)throw Error(`横向日报缺少指标行：${missing.join('、')}。请确认表格第一列的指标名称。`);
+      const weekdayRow=rows.findIndex((row,index)=>index>datesHeader&&index<datesHeader+4&&normalize(row[0]??'').includes('星期'));
+      const weekdays=dateColumns.map(({column})=>weekdayRow<0?null:rechargeWeekday(rows[weekdayRow]?.[column]));
+      const inferredYear=rechargeYearForColumns(dateColumns.map(x=>x.date),weekdays);
+      return dateColumns.map(({column,date})=>{
+        const [month,day]=date.split('-').map(Number),item={date:`${inferredYear}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,period:'',inferredYear:!weekdays.every(value=>value!==null)};
+        for(const [key] of metricAliases){
+          if(labels.has(key))item[key]=rechargeNumber(rows[labels.get(key)]?.[column],`${date} ${key}`);
+          else item[key]=rechargeSum(sourceRows[key].map(index=>rechargeNumber(rows[index]?.[column],`${date} ${rows[index]?.[0]||key}`)));
+        }
+        item.computed=rechargeSum(rechargeKinds.map(k=>item[k.key+'Coins']));
+        item.supplied=false;item.total=item.computed;item.difference=0;
+        return item;
+      });
+    }
     function rechargeNumber(value,label){
       const raw=String(value??'').trim(),text=raw.replace(/[,，\s]/g,'');
       if(!text||!/^\+?\d+(?:\.0+)?$/.test(text))throw Error(`${label}缺失或不是非负整数，请检查原表（空值不会当作 0）。`);
@@ -479,6 +530,7 @@
       return `<article class="recharge-comparison"><h3>${label}</h3><strong>${sign}${money.format(change)} 金币 · ${pctText}</strong><p>本期 ${escape(result.period.label)}：${money.format(result.current.total)} 金币</p><p>上期 ${escape(result.priorLabel)}：${money.format(result.previous.total)} 金币</p><p>本期和上期分别覆盖 ${result.period.length} 天、${periodLength} 天。</p><div class="recharge-comparison-channels">${rechargeKinds.map(k=>{const key=k.key+'Coins',delta=result.current[key]-result.previous[key],changePct=rechargePercent(result.current[key],result.previous[key]),labelPct=changePct===null?'上期为 0':`${changePct>0?'+':''}${changePct.toFixed(2)}%`;return `<span>${k.name}<span>${delta>0?'+':''}${money.format(delta)} · ${labelPct}</span></span>`;}).join('')}</div></article>`;
     }
     function prepareRecharge(rows){
+      const transposed=prepareRechargeTransposed(rows);if(transposed)return transposed;
       const {row:header,columns:c}=rechargeHeader(rows),result=[];let period='';
       for(let i=header+1;i<rows.length;i++){
         const row=rows[i];if(!row.some(v=>String(v??'').trim()))continue;
@@ -530,7 +582,7 @@
     function renderRecharge(){
       const rows=rechargeRows,total=rechargeSum(rows.map(x=>x.total)),channelTotal=rechargeSum(rows.map(x=>x.computed)),mismatches=rows.filter(x=>x.difference!==0).length,calculated=rows.filter(x=>!x.supplied).length;
       $('rechargeTotal').textContent=money.format(total);$('rechargeDays').textContent=money.format(rows.length);$('rechargeAverage').textContent=rechargeDecimal.format(total/rows.length);$('rechargeMismatch').textContent=money.format(mismatches);
-      $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 共 ${rows.length} 天${rows[0].date.length===5?' · 未提供年份，仅按月日排列':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
+      $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 共 ${rows.length} 天${rows.some(row=>row.inferredYear)?' · 原表未注明年份，已根据星期行推算':''}${rows[0].date.length===5?' · 未提供年份，周期按当年日历计算':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
       $('rechargeComparisons').innerHTML=['week','month'].map(type=>rechargeComparisonHtml(rechargeComparison(type))).join('');
       $('rechargeChannels').innerHTML=rechargeKinds.map(k=>{const coins=rechargeSum(rows.map(x=>x[k.key+'Coins'])),people=rechargeSum(rows.map(x=>x[k.key+'People'])),share=channelTotal?coins/channelTotal*100:0;return `<div class="recharge-channel"><b><i class="recharge-dot" style="background:${k.color}"></i>${k.name}</b><strong>${money.format(coins)} <small>金币</small></strong><p>金币占比 ${share.toFixed(2)}%</p><div class="recharge-share" aria-hidden="true"><span style="width:${share}%;background:${k.color}"></span></div><p>累计 ${money.format(people)} 人次</p><p>人均金币 ${people?rechargeDecimal.format(coins/people):'—（人数为 0）'}</p></div>`;}).join('');
       $('rechargeBody').innerHTML=rows.map(row=>`<tr${row.difference?' class="over"':''}><td>${escape(row.date)}</td><td>${escape(row.period||'—')}</td>${rechargeValueKeys.map(key=>`<td class="number">${money.format(row[key])}</td>`).join('')}<td class="number">${money.format(row.total)}</td><td class="number">${money.format(row.difference)}</td><td>${row.difference?'总数不一致':row.supplied?'一致':'自动求和'}</td></tr>`).join('');
