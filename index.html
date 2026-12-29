@@ -208,7 +208,7 @@
         <div class="section-head"><div><h2 id="recharge-title">5. 充值数据分析</h2><p>上传充值表或粘贴表格数据，支持日期横向排列、指标纵向排列的日报；查看内购、代充和兑换的汇总、趋势与周期环比。</p></div></div>
         <div class="panel">
           <div class="upload" id="rechargeDropZone"><div><p>拖入充值表，或从设备中选择文件</p><label class="file-label" for="rechargeFileInput">选择充值数据</label><input id="rechargeFileInput" type="file" accept=".csv,.tsv,.xls,.xlsx,text/csv,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div></div>
-          <p class="file-note">支持 XLSX、XLS、CSV、TSV；Excel 读取第一个工作表。兼容日期横向排列、指标纵向排列的日报，以及日期纵向排列、两层表头的报表。横向日报按「总充值人数→内购人数、总金币数→内购金币、代储人数与代储金币→代充、兑换人数与兑换金币→兑换」读取；如果没有代储/代充汇总行，会将 GP、华为、Pm 对应的人数或金币行相加。</p>
+          <p class="file-note">支持 XLSX、XLS、CSV、TSV；XLSX 会检查各工作表并合并充值数据，XLS 读取第一个工作表。兼容日期横向排列、指标纵向排列的日报，以及日期纵向排列、两层表头的报表。横向日报按「总充值人数→内购人数、总金币数→内购金币、代储人数与代储金币→代充、兑换人数与兑换金币→兑换」读取；如果没有代储/代充汇总行，会将 GP、华为、Pm 对应的人数或金币行相加。</p>
           <div class="recharge-paste"><label for="rechargePaste">或直接粘贴表格数据</label><textarea id="rechargePaste" wrap="off" spellcheck="false" aria-describedby="rechargePasteHint" placeholder="从 Excel 复制包含表头的数据后粘贴到这里。&#10;日期&#9;内购人数&#9;内购金币&#9;代充人数&#9;代充金币&#9;兑换人数&#9;兑换金币&#9;总金币"></textarea><p class="recharge-note" id="rechargePasteHint">请包含日期，以及内购、代充、兑换各自的人数和金币列。周期、总金币可选；总金币缺失时按三类金币之和计算。日期缺少年份时仅按月日分析。</p><div class="toolbar-actions"><button class="button" id="analyzeRechargeButton" type="button">分析粘贴数据</button><button class="button secondary" id="clearRechargeButton" type="button">清空充值数据</button></div></div>
           <p class="status" id="rechargeStatus" role="status" aria-live="polite"></p>
           <div class="recharge-result" id="rechargeResult" hidden>
@@ -349,7 +349,7 @@
         p=end; }
       return cells.filter(Boolean);
     }
-    async function xlsxRows(buffer) {
+    async function xlsxRows(buffer, allSheets=false) {
       const b=new Uint8Array(buffer),dv=new DataView(buffer);let eocd=-1;
       for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}}
       if(eocd<0)throw Error('无法读取退款表，请确认文件是有效的 .xlsx。');
@@ -358,9 +358,10 @@
       async function textFile(name){const e=entries.get(name);if(!e)return '';const n=e.offset;if(dv.getUint32(n,true)!==0x04034b50)throw Error('退款表文件结构损坏。');const nameLen=dv.getUint16(n+26,true),extraLen=dv.getUint16(n+28,true),start=n+30+nameLen+extraLen,packed=b.slice(start,start+e.size);let raw;if(e.method===0)raw=packed;else if(e.method===8){try{const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));raw=new Uint8Array(await new Response(stream).arrayBuffer());}catch{throw Error('当前浏览器无法解压 .xlsx，请使用最新版 Chrome。');}}else throw Error('退款表使用了不支持的压缩格式。');return new TextDecoder('utf-8').decode(raw);}
       const parse=xml=>{const doc=new DOMParser().parseFromString(xml,'application/xml');if(doc.getElementsByTagName('parsererror').length)throw Error('退款表内容无法解析。');return doc;};
       const shared=[];const sharedXml=await textFile('xl/sharedStrings.xml');if(sharedXml){const doc=parse(sharedXml);for(const si of doc.getElementsByTagNameNS('*','si'))shared.push([...si.getElementsByTagNameNS('*','t')].map(x=>x.textContent||'').join(''));}
-      const sheetName=[...entries.keys()].filter(x=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(x)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))[0];if(!sheetName)throw Error('退款表中没有工作表。');
-      const doc=parse(await textFile(sheetName)),rows=[];for(const row of doc.getElementsByTagNameNS('*','row')){const out=[];for(const cell of row.getElementsByTagNameNS('*','c')){const ref=cell.getAttribute('r')||'',letters=(ref.match(/^[A-Z]+/i)||['A'])[0].toUpperCase();let col=0;for(const ch of letters)col=col*26+ch.charCodeAt(0)-64;col--;const type=cell.getAttribute('t')||'',v=cell.getElementsByTagNameNS('*','v')[0]?.textContent??'',inline=[...cell.getElementsByTagNameNS('*','t')].map(x=>x.textContent||'').join('');out[col]=type==='s'?(shared[Number(v)]??''):type==='inlineStr'?inline:v;}rows.push(out);}
-      return rows;
+      const sheetNames=[...entries.keys()].filter(x=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(x)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));if(!sheetNames.length)throw Error('报表中没有工作表。');
+      async function parseSheet(sheetName){const doc=parse(await textFile(sheetName)),rows=[];for(const row of doc.getElementsByTagNameNS('*','row')){const out=[];for(const cell of row.getElementsByTagNameNS('*','c')){const ref=cell.getAttribute('r')||'',letters=(ref.match(/^[A-Z]+/i)||['A'])[0].toUpperCase();let col=0;for(const ch of letters)col=col*26+ch.charCodeAt(0)-64;col--;const type=cell.getAttribute('t')||'',v=cell.getElementsByTagNameNS('*','v')[0]?.textContent??'',inline=[...cell.getElementsByTagNameNS('*','t')].map(x=>x.textContent||'').join('');out[col]=type==='s'?(shared[Number(v)]??''):type==='inlineStr'?inline:v;}rows.push(out);}return rows;}
+      if(allSheets)return Promise.all(sheetNames.map(parseSheet));
+      return parseSheet(sheetNames[0]);
     }
     const refundFields={id:['erbanNo','ID'],order:['订单编号','订单号'],guild:['公会id','公会ID'],leader:['公会长id','公会长ID'],purchase:['消费时间','购买时间'],refundTime:['退款时间'],amount:['退款金额']};
     function formatRefundTime(value){const text=String(value??'').trim();if(!text)return '';const match=text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);if(match)return `${match[1]}/${Number(match[2])}/${Number(match[3])} ${String(match[4]??0).padStart(2,'0')}:${String(match[5]??0).padStart(2,'0')}:${String(match[6]??0).padStart(2,'0')}`;const english=text.match(/^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{1,2}):(\d{1,2})\s+(?:[A-Za-z]+\s+)?(\d{4})$/);if(english){const months={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12},month=months[english[1][0].toUpperCase()+english[1].slice(1).toLowerCase()];if(month)return `${english[6]}/${month}/${Number(english[2])} ${String(english[3]).padStart(2,'0')}:${String(english[4]).padStart(2,'0')}:${String(english[5]).padStart(2,'0')}`;}if(/^\d+(?:\.\d+)?$/.test(text)){const d=new Date((Number(text)-25569)*86400000);if(!Number.isNaN(d.getTime()))return `${d.getUTCFullYear()}/${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}:${String(d.getUTCSeconds()).padStart(2,'0')}`;}throw Error(`无法识别时间：${text}`);}
@@ -384,7 +385,7 @@
     function validDateKey(year,month,day){const y=Number(year),m=Number(month),d=Number(day),date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d?`${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`:'';}
     function guildDate(value){const text=String(value??'').trim();if(!text)return '';if(/^\d+(?:\.\d+)?$/.test(text)){const date=new Date((Number(text)-25569)*86400000);if(!Number.isNaN(date.getTime()))return validDateKey(date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate());}const match=text.match(/(20\d{2})\s*(?:[-/._年])\s*(\d{1,2})\s*(?:[-/._月])\s*(\d{1,2})(?:日)?/);return match?validDateKey(match[1],match[2],match[3]):'';}
     function guildFilenameDate(name){return guildDate(String(name).replace(/(20\d{2})(\d{2})(\d{2})/,'$1-$2-$3'));}
-    async function rowsFromFile(file){const buffer=await file.arrayBuffer();if(buffer.byteLength>=4){const signature=new DataView(buffer).getUint32(0,true);if(signature===0xE011CFD0)return xlsRows(buffer);if(signature===0x04034b50)return xlsxRows(buffer);}let text=new TextDecoder('utf-8').decode(buffer);if(text.includes('\ufffd'))try{text=new TextDecoder('gb18030').decode(buffer);}catch{}return csvRows(text);}
+    async function rowsFromFile(file,allSheets=false){const buffer=await file.arrayBuffer();if(buffer.byteLength>=4){const signature=new DataView(buffer).getUint32(0,true);if(signature===0xE011CFD0)return xlsRows(buffer);if(signature===0x04034b50)return xlsxRows(buffer,allSheets);}let text=new TextDecoder('utf-8').decode(buffer);if(text.includes('\ufffd'))try{text=new TextDecoder('gb18030').decode(buffer);}catch{}return csvRows(text);}
     function guildDateColumn(rows){const names=['日期','时间','统计日期','录入日期','录入时间','创建日期','创建时间','公会创建日期','公会创建时间','新增日期','新增时间','成立日期','成立时间','申请日期','申请时间','注册日期','注册时间','加入日期','加入时间','date','createdate','createtime','createdat'].map(normalize);for(let r=0;r<Math.min(rows.length,20);r++){const heads=rows[r].map(normalize),column=heads.findIndex(x=>names.includes(x));if(column>=0)return {header:r,column};}return {header:rows.findIndex(row=>row.some(v=>String(v??'').trim())),column:-1};}
     function renderGuildSummary(problems=[],duplicates=0){$('guildFileCount').textContent=money.format(guildFilesRead);$('guildDayCount').textContent=money.format(guildSummary.length);$('guildTotalCount').textContent=money.format(guildTotalRecords);$('guildBody').innerHTML=guildSummary.map(x=>`<tr><td>${x.date}</td><td class="number">${money.format(x.count)}</td></tr>`).join('');$('guildHint').textContent=`已累计 ${guildFilesRead} 份文件、${guildTotalRecords} 条公会记录，按日期从早到晚排列。`;$('guildResult').classList.toggle('show',!!guildSummary.length);const notes=[];if(duplicates)notes.push(`已跳过 ${duplicates} 份重复文件`);if(problems.length)notes.push(...problems);$('guildStatus').textContent=notes.length?`累计完成；${notes.join('；')}`:'累计完成。可继续添加文件。';$('guildStatus').className='status'+(problems.length?' error':'');}
     async function readGuildFiles(fileList){const files=[...fileList];if(!files.length)return;$('guildStatus').textContent=`正在本地读取 ${files.length} 份报表并累计...`;$('guildStatus').className='status';const problems=[];let duplicates=0;for(const file of files){const fileKey=`${file.name}|${file.size}|${file.lastModified||0}`;if(guildLoadedFiles.has(fileKey)){duplicates++;continue;}try{const rows=await rowsFromFile(file);if(!rows.length)throw Error('没有数据');const {header,column}=guildDateColumn(rows),fileDate=guildFilenameDate(file.name);if(header<0)throw Error('没有有效记录');const fileTotals=new Map();let counted=0,missing=0;for(const row of rows.slice(header+1)){const values=row.map(v=>String(v??'').trim()),first=values.find(Boolean)||'';if(!first||/^(合计|总计)$/i.test(first))continue;const date=(column>=0?guildDate(row[column]):'')||fileDate;if(!date){missing++;continue;}fileTotals.set(date,(fileTotals.get(date)||0)+1);counted++;}if(!counted)throw Error(column>=0?'未识别到有效日期':'表内没有日期列，文件名中也没有完整日期');for(const [date,count] of fileTotals)guildTotals.set(date,(guildTotals.get(date)||0)+count);guildTotalRecords+=counted;guildFilesRead++;guildLoadedFiles.add(fileKey);if(missing)problems.push(`${file.name} 有 ${missing} 条记录缺少日期`);}catch(e){problems.push(`${file.name}：${e.message||'读取失败'}`);}}guildSummary=[...guildTotals].map(([date,count])=>({date,count})).sort((a,b)=>a.date.localeCompare(b.date));if(!guildSummary.length){$('guildStatus').textContent=problems.join('；')||'没有可统计的公会记录。';$('guildStatus').className='status error';return;}renderGuildSummary(problems,duplicates);}
@@ -454,9 +455,10 @@
         ['agentPeople',['代储人数','代充人数']],['agentCoins',['代储金币','代充金币']],
         ['exchangePeople',['兑换人数']],['exchangeCoins',['兑换金币']]
       ];
-      const datesHeader=rows.findIndex(row=>{
-        const label=normalize(row[0]??'');if(!['日期','统计日期','充值日期','date'].includes(label))return false;
-        return row.slice(1).filter(value=>{try{rechargeDate(value);return true;}catch{return false;}}).length>=2;
+      const datesHeader=rows.findIndex((row,index)=>{
+        const label=normalize(row[0]??''),dateCount=row.slice(1).filter(value=>{try{rechargeDate(value);return true;}catch{return false;}}).length;
+        if(dateCount<2)return false;
+        return ['日期','统计日期','充值日期','date'].includes(label)||rows.slice(index+1,index+4).some(next=>normalize(next?.[0]??'').includes('星期'));
       });
       if(datesHeader<0)return null;
       const dateColumns=[];
@@ -470,14 +472,14 @@
         for(const [key,aliases] of metricAliases)if(aliases.some(alias=>normalize(alias)===label))labels.set(key,row);
       }
       const agentSources={agentPeople:['gp人数','华为人数','pm人数'],agentCoins:['gp金币','华为金币','pm金币']};
-      const sourceRows=Object.fromEntries(Object.entries(agentSources).map(([key,aliases])=>[key,aliases.map(alias=>labels.get('__source_'+alias)||rows.findIndex(row=>normalize(row?.[0]??'')===normalize(alias))).filter(index=>index>=0)]));
+      const sourceRows=Object.fromEntries(Object.entries(agentSources).map(([key,aliases])=>[key,aliases.map(alias=>rows.findIndex(row=>normalize(row?.[0]??'')===normalize(alias))).filter(index=>index>=0)]));
       const missing=metricAliases.filter(([key,aliases])=>!labels.has(key)&&!(sourceRows[key]?.length)).map(([,aliases])=>aliases[0]);
       if(missing.length)throw Error(`横向日报缺少指标行：${missing.join('、')}。请确认表格第一列的指标名称。`);
       const weekdayRow=rows.findIndex((row,index)=>index>datesHeader&&index<datesHeader+4&&normalize(row[0]??'').includes('星期'));
       const weekdays=dateColumns.map(({column})=>weekdayRow<0?null:rechargeWeekday(rows[weekdayRow]?.[column]));
-      const inferredYear=rechargeYearForColumns(dateColumns.map(x=>x.date),weekdays);
+      const yearless=dateColumns.every(({date})=>date.length===5),inferredYear=yearless?rechargeYearForColumns(dateColumns.map(x=>x.date),weekdays):null;
       return dateColumns.map(({column,date})=>{
-        const [month,day]=date.split('-').map(Number),item={date:`${inferredYear}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,period:'',inferredYear:!weekdays.every(value=>value!==null)};
+        const [month,day]=date.split('-').slice(-2).map(Number),dateKey=yearless?`${inferredYear}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`:date,item={date:dateKey,period:'',inferredYear:yearless&&!weekdays.every(value=>value!==null)};
         for(const [key] of metricAliases){
           if(labels.has(key))item[key]=rechargeNumber(rows[labels.get(key)]?.[column],`${date} ${key}`);
           else item[key]=rechargeSum(sourceRows[key].map(index=>rechargeNumber(rows[index]?.[column],`${date} ${rows[index]?.[0]||key}`)));
@@ -588,15 +590,26 @@
       $('rechargeBody').innerHTML=rows.map(row=>`<tr${row.difference?' class="over"':''}><td>${escape(row.date)}</td><td>${escape(row.period||'—')}</td>${rechargeValueKeys.map(key=>`<td class="number">${money.format(row[key])}</td>`).join('')}<td class="number">${money.format(row.total)}</td><td class="number">${money.format(row.difference)}</td><td>${row.difference?'总数不一致':row.supplied?'一致':'自动求和'}</td></tr>`).join('');
       rechargeChart();$('rechargeResult').hidden=false;
     }
+    async function rechargeFileRows(file){
+      const workbook=await rowsFromFile(file,true);
+      if(!Array.isArray(workbook)||!workbook.length)throw Error('文件中没有可读取的工作表。');
+      if(!Array.isArray(workbook[0]?.[0]))return {rows:prepareRecharge(workbook),sheets:1};
+      const imported=[],problems=[];
+      for(let index=0;index<workbook.length;index++){
+        try{imported.push(...prepareRecharge(workbook[index]));}catch(e){problems.push(e.message);}
+      }
+      if(!imported.length)throw Error(problems.find(message=>/缺少指标行|无法确定年份|总充值人数|总代储|兑换人数/.test(message))||'所有工作表均未找到可识别的充值数据行。');
+      return {rows:imported,sheets:workbook.length-problems.length};
+    }
     async function importRecharge(source,label,isFile=false){
       if(rechargeBusy)return;rechargeBusy=true;
       const controls=['rechargeFileInput','analyzeRechargeButton','clearRechargeButton','copyRechargeButton'];controls.forEach(id=>$(id).disabled=true);
       $('rechargeResult').setAttribute('aria-busy','true');rechargeStatus('正在本地读取充值数据…');
       try{
-        const rows=isFile?await rowsFromFile(source):rechargeTextRows(source),merged=mergeRecharge(prepareRecharge(rows));
+        const imported=isFile?await rechargeFileRows(source):{rows:prepareRecharge(rechargeTextRows(source)),sheets:0},merged=mergeRecharge(imported.rows);
         rechargeRows=merged.rows;renderRecharge();
         const mismatches=rechargeRows.filter(x=>x.difference!==0).length;
-        rechargeStatus(`已分析${label}，新增 ${merged.added} 天，累计 ${rechargeRows.length} 天。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}${mismatches?`有 ${mismatches} 天总数不一致，请查看标红明细。`:''}可继续添加其他日期的数据。`,!!mismatches);
+        rechargeStatus(`已分析${label}${isFile&&imported.sheets>1?`（读取 ${imported.sheets} 个充值工作表）`:''}，新增 ${merged.added} 天，累计 ${rechargeRows.length} 天。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}${mismatches?`有 ${mismatches} 天总数不一致，请查看标红明细。`:''}可继续添加其他日期的数据。`,!!mismatches);
       }catch(e){rechargeStatus(`${e.message||'读取充值数据失败。'}${rechargeRows.length?' 当前保留上次成功导入的结果。':''}`,true);}
       finally{rechargeBusy=false;controls.forEach(id=>$(id).disabled=false);$('rechargeResult').removeAttribute('aria-busy');$('rechargeFileInput').value='';}
     }
