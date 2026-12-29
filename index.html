@@ -108,6 +108,14 @@
     .recharge-note { margin:10px 0 16px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
     .recharge-result[hidden] { display:none; }
     .recharge-result h3 { margin:22px 0 12px; font-size:16px; }
+    .recharge-comparisons { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; margin-top:16px; }
+    .recharge-comparison { min-width:0; padding:16px; border:1px solid var(--line); border-radius:6px; background:#fbfcfb; }
+    .recharge-comparison h3 { margin:0; }
+    .recharge-comparison>strong { display:block; margin-top:10px; font-size:22px; font-variant-numeric:tabular-nums; }
+    .recharge-comparison>p { margin:5px 0 0; color:var(--muted); font-size:13px; }
+    .recharge-comparison .recharge-comparison-channels { display:grid; gap:5px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; }
+    .recharge-comparison-channels span { display:flex; justify-content:space-between; gap:10px; }
+    .recharge-comparison-channels span span { color:var(--muted); text-align:right; }
     .recharge-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
     .recharge-channel { padding:16px; border:1px solid var(--line); border-radius:6px; min-width:0; }
     .recharge-channel strong { display:block; margin:8px 0 4px; font-size:21px; overflow-wrap:anywhere; }
@@ -212,6 +220,7 @@
             </div>
             <div class="toolbar"><small id="rechargeRange"></small><button class="button secondary" id="copyRechargeButton" type="button">复制充值明细</button></div>
             <p class="recharge-note">总金币优先使用表内总数。渠道占比以三类金币之和为分母；累计人数按人次统计，跨日、跨渠道不去重。人均金币＝渠道金币÷渠道累计人次。数据仅在本地处理，刷新后需重新导入。</p>
+            <h3>周期环比</h3><p class="recharge-note">按周一至周日划分自然周，按每月 1 日至月末划分自然月。仅当本期和上期都已导入完整周期，才显示涨跌幅；缺少日期时先补充数据。涨跌率＝（本期－上期）÷上期。</p><div class="recharge-comparisons" id="rechargeComparisons" aria-live="polite"></div>
             <h3>渠道汇总</h3><div class="recharge-channels" id="rechargeChannels"></div>
             <h3>每日金币趋势</h3><div class="recharge-legend" id="rechargeLegend"></div><div class="recharge-chart" id="rechargeChart"></div>
             <h3>每日明细与核对</h3><p class="recharge-note">差额＝表内总数－三类金币之和；差额不为 0 的行会标红。未提供总数时自动计算并注明。手机上可左右滑动查看图表和明细。</p>
@@ -435,6 +444,40 @@
       return n;
     }
     function rechargeSum(values){const n=values.reduce((a,b)=>a+b,0);if(!Number.isSafeInteger(n))throw Error('汇总数值超出可精确计算的范围，请缩小数据范围。');return n;}
+    function rechargePeriod(row,type){
+      const [year,month,day]=row.date.includes('-')&&row.date.length>5?row.date.split('-').map(Number):[2000,...row.date.split('-').map(Number)];
+      const current=new Date(Date.UTC(year,month-1,day)),weekday=(current.getUTCDay()+6)%7;
+      if(type==='week'){
+        const monday=new Date(current);monday.setUTCDate(monday.getUTCDate()-weekday);
+        const start=monday.toISOString().slice(0,10),end=new Date(monday.getTime()+6*86400000).toISOString().slice(0,10);
+        return {key:start,start,end,length:7,label:`${start} 至 ${end}`,priorStart:new Date(monday.getTime()-7*86400000).toISOString().slice(0,10),priorEnd:new Date(monday.getTime()-86400000).toISOString().slice(0,10)};
+      }
+      const start=new Date(Date.UTC(year,month-1,1)),end=new Date(Date.UTC(year,month,0));
+      const priorStart=new Date(Date.UTC(year,month-2,1)),priorEnd=new Date(Date.UTC(year,month-1,0));
+      return {key:start.toISOString().slice(0,7),start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),length:end.getUTCDate(),label:`${start.getUTCFullYear()}年${month}月`,priorStart:priorStart.toISOString().slice(0,10),priorEnd:priorEnd.toISOString().slice(0,10)};
+    }
+    function rechargeComparison(type){
+      const dated=rechargeRows.map(row=>({row,period:rechargePeriod(row,type)})),latest=dated.at(-1)?.period;
+      if(!latest)return {kind:type,status:'empty'};
+      const currentRows=dated.filter(x=>x.period.key===latest.key),priorRows=dated.filter(x=>x.row.date>=latest.priorStart&&x.row.date<=latest.priorEnd);
+      const prior=priorRows.length?priorRows[0].period:null,currentComplete=currentRows.length===latest.length,priorComplete=!!prior&&priorRows.length===prior.length;
+      const values=items=>Object.fromEntries(['total',...rechargeKinds.map(k=>k.key+'Coins')].map(key=>[key,rechargeSum(items.map(x=>x.row[key]))]));
+      return {kind:type,period:latest,label:latest.label,currentDays:currentRows.length,priorDays:priorRows.length,priorLabel:prior?.label||'',currentComplete,priorComplete,eligible:currentComplete&&priorComplete,current:values(currentRows),previous:priorComplete?values(priorRows):null};
+    }
+    function rechargePercent(current,previous){if(!previous)return current?null:0;return (current-previous)/previous*100;}
+    function rechargeComparisonHtml(result){
+      const label=result.kind==='week'?'周环比':'月环比',noun=result.kind==='week'?'天':'天';
+      if(result.status==='empty')return `<article class="recharge-comparison"><h3>${label}</h3><p>导入数据后显示。</p></article>`;
+      const completeness=`本期 ${result.currentDays}/${result.period.length} ${noun}，上期 ${result.priorLabel?`${result.priorDays}/${rechargePeriod({date:result.period.priorStart},result.kind).length}`:'未导入'}`;
+      if(!result.eligible){
+        const currentText=result.currentComplete?'本期已完整':`本期还缺 ${result.period.length-result.currentDays} 天`;
+        const priorText=result.priorLabel?(result.priorComplete?'上期已完整':`上期还缺 ${rechargePeriod({date:result.period.priorStart},result.kind).length-result.priorDays} 天`):'尚未导入上期';
+        return `<article class="recharge-comparison"><h3>${label}</h3><strong>待补齐数据</strong><p>本期：${escape(result.period.label)}，已导入 ${result.currentDays}/${result.period.length} 天。</p><p>上期：${escape(result.priorLabel||'未导入')}，${result.priorDays}/${result.priorLabel?rechargePeriod({date:result.period.priorStart},result.kind).length:result.period.length} 天。</p><p>${currentText}；${priorText}。</p></article>`;
+      }
+      const change=result.current.total-result.previous.total,pct=rechargePercent(result.current.total,result.previous.total),sign=change>0?'+':'',pctText=pct===null?'无法计算（上期为 0）':`${pct>0?'+':''}${pct.toFixed(2)}%`;
+      const periodLength=rechargePeriod({date:result.period.priorStart},result.kind).length;
+      return `<article class="recharge-comparison"><h3>${label}</h3><strong>${sign}${money.format(change)} 金币 · ${pctText}</strong><p>本期 ${escape(result.period.label)}：${money.format(result.current.total)} 金币</p><p>上期 ${escape(result.priorLabel)}：${money.format(result.previous.total)} 金币</p><p>本期和上期分别覆盖 ${result.period.length} 天、${periodLength} 天。</p><div class="recharge-comparison-channels">${rechargeKinds.map(k=>{const key=k.key+'Coins',delta=result.current[key]-result.previous[key],changePct=rechargePercent(result.current[key],result.previous[key]),labelPct=changePct===null?'上期为 0':`${changePct>0?'+':''}${changePct.toFixed(2)}%`;return `<span>${k.name}<span>${delta>0?'+':''}${money.format(delta)} · ${labelPct}</span></span>`;}).join('')}</div></article>`;
+    }
     function prepareRecharge(rows){
       const {row:header,columns:c}=rechargeHeader(rows),result=[];let period='';
       for(let i=header+1;i<rows.length;i++){
@@ -488,6 +531,7 @@
       const rows=rechargeRows,total=rechargeSum(rows.map(x=>x.total)),channelTotal=rechargeSum(rows.map(x=>x.computed)),mismatches=rows.filter(x=>x.difference!==0).length,calculated=rows.filter(x=>!x.supplied).length;
       $('rechargeTotal').textContent=money.format(total);$('rechargeDays').textContent=money.format(rows.length);$('rechargeAverage').textContent=rechargeDecimal.format(total/rows.length);$('rechargeMismatch').textContent=money.format(mismatches);
       $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 共 ${rows.length} 天${rows[0].date.length===5?' · 未提供年份，仅按月日排列':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
+      $('rechargeComparisons').innerHTML=['week','month'].map(type=>rechargeComparisonHtml(rechargeComparison(type))).join('');
       $('rechargeChannels').innerHTML=rechargeKinds.map(k=>{const coins=rechargeSum(rows.map(x=>x[k.key+'Coins'])),people=rechargeSum(rows.map(x=>x[k.key+'People'])),share=channelTotal?coins/channelTotal*100:0;return `<div class="recharge-channel"><b><i class="recharge-dot" style="background:${k.color}"></i>${k.name}</b><strong>${money.format(coins)} <small>金币</small></strong><p>金币占比 ${share.toFixed(2)}%</p><div class="recharge-share" aria-hidden="true"><span style="width:${share}%;background:${k.color}"></span></div><p>累计 ${money.format(people)} 人次</p><p>人均金币 ${people?rechargeDecimal.format(coins/people):'—（人数为 0）'}</p></div>`;}).join('');
       $('rechargeBody').innerHTML=rows.map(row=>`<tr${row.difference?' class="over"':''}><td>${escape(row.date)}</td><td>${escape(row.period||'—')}</td>${rechargeValueKeys.map(key=>`<td class="number">${money.format(row[key])}</td>`).join('')}<td class="number">${money.format(row.total)}</td><td class="number">${money.format(row.difference)}</td><td>${row.difference?'总数不一致':row.supplied?'一致':'自动求和'}</td></tr>`).join('');
       rechargeChart();$('rechargeResult').hidden=false;
