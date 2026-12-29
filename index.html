@@ -9,7 +9,7 @@
     :root { --ink:#1d2a2b; --muted:#697675; --line:#d9e2df; --paper:#ffffff; --canvas:#f3f6f4; --accent:#146c5b; --accent-dark:#0d5044; --alert:#b6422d; --alert-bg:#fff0eb; --sun:#d88b16; --shadow:0 10px 30px rgba(18, 49, 43, .08); }
     * { box-sizing:border-box; }
     body { margin:0; color:var(--ink); background:var(--canvas); font:15px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
-    button,input { font:inherit; }
+    button,input,textarea { font:inherit; }
     button { cursor:pointer; }
     .shell { width:min(1120px, calc(100% - 32px)); margin:auto; }
     header { padding:38px 0 28px; }
@@ -101,8 +101,29 @@
     .icon.delete:hover { color:var(--alert); background:#fff0eb; }
     button:disabled { cursor:not-allowed; opacity:.5; }
     .empty { margin:18px 0 0; color:var(--muted); text-align:center; }
+    .recharge-paste { margin-top:20px; }
+    .recharge-paste label { display:block; margin-bottom:8px; font-weight:700; }
+    .recharge-paste textarea { display:block; width:100%; min-height:140px; padding:12px; resize:vertical; border:1px solid #aebdb8; border-radius:5px; color:var(--ink); background:#fff; }
+    .recharge-paste textarea:focus { outline:3px solid #cbe4dd; border-color:var(--accent); }
+    .recharge-note { margin:10px 0 16px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+    .recharge-result[hidden] { display:none; }
+    .recharge-result h3 { margin:22px 0 12px; font-size:16px; }
+    .recharge-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+    .recharge-channel { padding:16px; border:1px solid var(--line); border-radius:6px; min-width:0; }
+    .recharge-channel strong { display:block; margin:8px 0 4px; font-size:21px; overflow-wrap:anywhere; }
+    .recharge-channel p { margin:4px 0; color:var(--muted); font-size:13px; }
+    .recharge-share { height:7px; margin:12px 0; background:#edf2f0; border-radius:4px; overflow:hidden; }
+    .recharge-share span { display:block; height:100%; border-radius:4px; }
+    .recharge-legend { display:flex; flex-wrap:wrap; gap:14px; margin-bottom:10px; font-size:13px; }
+    .recharge-dot { display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:50%; }
+    .recharge-chart { overflow:auto; border:1px solid var(--line); border-radius:6px; }
+    .recharge-chart svg { display:block; width:100%; min-width:560px; height:auto; }
+    .recharge-result .table-wrap { margin-top:12px; }
+    .recharge-result th,.recharge-result td { text-align:right; }
+    .recharge-result th:first-child,.recharge-result td:first-child { text-align:left; }
     footer { padding:0 0 28px; color:var(--muted); font-size:13px; }
     @media (max-width:700px) { .shell{width:min(100% - 24px,1120px)} header{padding:27px 0 20px}.section-head,.panel{padding-left:16px;padding-right:16px}.section-head{align-items:flex-start;flex-direction:column}.stat-grid{grid-template-columns:repeat(2,1fr)}.stat strong{font-size:19px}.todo-bar{grid-template-columns:1fr}.todo-bar .button,.fill-guide>.button{width:100%}.fill-guide{align-items:stretch}.fill-item{grid-template-columns:1fr auto}.fill-item small{grid-column:1/-1}.fill-item .button{width:auto} }
+    @media (max-width:480px) { .recharge-result .stat:first-child,.recharge-result .stat:nth-child(3){grid-column:1/-1}.recharge-result .stat:nth-child(4){grid-column:2;grid-row:2} }
   </style>
 </head>
 <body>
@@ -175,8 +196,32 @@
         </div>
       </section>
 
+      <section aria-labelledby="recharge-title">
+        <div class="section-head"><div><h2 id="recharge-title">5. 充值数据分析</h2><p>上传充值表或粘贴表格数据，查看内购、代充和兑换的汇总与每日趋势。</p></div></div>
+        <div class="panel">
+          <div class="upload" id="rechargeDropZone"><div><p>拖入充值表，或从设备中选择文件</p><label class="file-label" for="rechargeFileInput">选择充值数据</label><input id="rechargeFileInput" type="file" accept=".csv,.tsv,.xls,.xlsx,text/csv,text/tab-separated-values,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div></div>
+          <p class="file-note">支持 XLSX、XLS、CSV、TSV；Excel 读取第一个工作表。兼容两层表头和合并的周期单元格。</p>
+          <div class="recharge-paste"><label for="rechargePaste">或直接粘贴表格数据</label><textarea id="rechargePaste" wrap="off" spellcheck="false" aria-describedby="rechargePasteHint" placeholder="从 Excel 复制包含表头的数据后粘贴到这里。&#10;日期&#9;内购人数&#9;内购金币&#9;代充人数&#9;代充金币&#9;兑换人数&#9;兑换金币&#9;总金币"></textarea><p class="recharge-note" id="rechargePasteHint">请包含日期，以及内购、代充、兑换各自的人数和金币列。周期、总金币可选；总金币缺失时按三类金币之和计算。日期缺少年份时仅按月日分析。</p><div class="toolbar-actions"><button class="button" id="analyzeRechargeButton" type="button">分析粘贴数据</button><button class="button secondary" id="clearRechargeButton" type="button">清空充值数据</button></div></div>
+          <p class="status" id="rechargeStatus" role="status" aria-live="polite"></p>
+          <div class="recharge-result" id="rechargeResult" hidden>
+            <div class="stat-grid">
+              <div class="stat"><b>总金币</b><strong id="rechargeTotal">0</strong></div>
+              <div class="stat"><b>统计天数</b><strong id="rechargeDays">0</strong></div>
+              <div class="stat"><b>日均金币</b><strong id="rechargeAverage">0</strong></div>
+              <div class="stat"><b>总数不一致的天数</b><strong id="rechargeMismatch">0</strong></div>
+            </div>
+            <div class="toolbar"><small id="rechargeRange"></small><button class="button secondary" id="copyRechargeButton" type="button">复制充值明细</button></div>
+            <p class="recharge-note">总金币优先使用表内总数。渠道占比以三类金币之和为分母；累计人数按人次统计，跨日、跨渠道不去重。人均金币＝渠道金币÷渠道累计人次。数据仅在本地处理，刷新后需重新导入。</p>
+            <h3>渠道汇总</h3><div class="recharge-channels" id="rechargeChannels"></div>
+            <h3>每日金币趋势</h3><div class="recharge-legend" id="rechargeLegend"></div><div class="recharge-chart" id="rechargeChart"></div>
+            <h3>每日明细与核对</h3><p class="recharge-note">差额＝表内总数－三类金币之和；差额不为 0 的行会标红。未提供总数时自动计算并注明。手机上可左右滑动查看图表和明细。</p>
+            <div class="table-wrap"><table><thead><tr><th scope="col">日期</th><th scope="col">周期</th><th scope="col">内购人数</th><th scope="col">内购金币</th><th scope="col">代充人数</th><th scope="col">代充金币</th><th scope="col">兑换人数</th><th scope="col">兑换金币</th><th scope="col">总金币</th><th scope="col">差额</th><th scope="col">核对</th></tr></thead><tbody id="rechargeBody"></tbody></table></div>
+          </div>
+        </div>
+      </section>
+
       <section aria-labelledby="resize-title">
-        <div class="section-head"><div><h2 id="resize-title">5. 图片尺寸改变</h2><p>本地批量调整图片尺寸，处理结果只在当前浏览器生成。</p></div></div>
+        <div class="section-head"><div><h2 id="resize-title">6. 图片尺寸改变</h2><p>本地批量调整图片尺寸，处理结果只在当前浏览器生成。</p></div></div>
         <div class="panel">
           <div class="upload" id="imageDropZone"><div><p>拖入一张或多张图片，或从设备中选择</p><label class="file-label" for="imageFileInput">选择图片</label><input id="imageFileInput" type="file" multiple accept="image/*"></div></div>
           <div class="field-grid" style="margin-top:16px"><div class="field"><label for="imageWidth">目标宽度（像素）</label><input id="imageWidth" type="number" min="1" max="10000" placeholder="例如 1080"></div><div class="field"><label for="imageHeight">目标高度（像素）</label><input id="imageHeight" type="number" min="1" max="10000" placeholder="例如 1080"></div><label class="check"><input id="keepRatio" type="checkbox" checked>锁定比例</label></div>
@@ -185,7 +230,7 @@
       </section>
 
       <section aria-labelledby="rename-title">
-        <div class="section-head"><div><h2 id="rename-title">6. 批量改名字</h2><p>选择多个文件，按编号生成新文件名并下载副本，原文件不变。</p></div></div>
+        <div class="section-head"><div><h2 id="rename-title">7. 批量改名字</h2><p>选择多个文件，按编号生成新文件名并下载副本，原文件不变。</p></div></div>
         <div class="panel">
           <div class="upload" id="renameDropZone"><div><p>拖入需要改名的文件，或从设备中选择</p><label class="file-label" for="renameFileInput">选择文件</label><input id="renameFileInput" type="file" multiple></div></div>
           <div class="field-grid" style="margin-top:16px"><div class="field"><label for="renamePrefix">文件名前缀</label><input id="renamePrefix" type="text" placeholder="例如 商品图"></div><div class="field"><label for="renameStart">起始编号</label><input id="renameStart" type="number" min="0" step="1" value="1"></div><div class="field"><label for="renameDigits">编号位数</label><input id="renameDigits" type="number" min="1" max="8" step="1" value="3"></div></div>
@@ -194,7 +239,7 @@
       </section>
 
       <section aria-labelledby="todo-title">
-        <div class="section-head"><div><h2 id="todo-title">7. 待办清单</h2><p>待办和勾选状态只保存在当前浏览器中。</p></div></div>
+        <div class="section-head"><div><h2 id="todo-title">8. 待办清单</h2><p>待办和勾选状态只保存在当前浏览器中。</p></div></div>
         <div class="panel">
           <form class="todo-bar" id="todoForm"><input class="todo-input" id="todoInput" maxlength="200" autocomplete="off" placeholder="输入待办事项"><button class="button" type="submit">新增待办</button></form>
           <ul class="todo-list" id="todoList"></ul><p class="empty" id="todoEmpty">还没有待办事项。</p>
@@ -335,6 +380,142 @@
     function renderGuildSummary(problems=[],duplicates=0){$('guildFileCount').textContent=money.format(guildFilesRead);$('guildDayCount').textContent=money.format(guildSummary.length);$('guildTotalCount').textContent=money.format(guildTotalRecords);$('guildBody').innerHTML=guildSummary.map(x=>`<tr><td>${x.date}</td><td class="number">${money.format(x.count)}</td></tr>`).join('');$('guildHint').textContent=`已累计 ${guildFilesRead} 份文件、${guildTotalRecords} 条公会记录，按日期从早到晚排列。`;$('guildResult').classList.toggle('show',!!guildSummary.length);const notes=[];if(duplicates)notes.push(`已跳过 ${duplicates} 份重复文件`);if(problems.length)notes.push(...problems);$('guildStatus').textContent=notes.length?`累计完成；${notes.join('；')}`:'累计完成。可继续添加文件。';$('guildStatus').className='status'+(problems.length?' error':'');}
     async function readGuildFiles(fileList){const files=[...fileList];if(!files.length)return;$('guildStatus').textContent=`正在本地读取 ${files.length} 份报表并累计...`;$('guildStatus').className='status';const problems=[];let duplicates=0;for(const file of files){const fileKey=`${file.name}|${file.size}|${file.lastModified||0}`;if(guildLoadedFiles.has(fileKey)){duplicates++;continue;}try{const rows=await rowsFromFile(file);if(!rows.length)throw Error('没有数据');const {header,column}=guildDateColumn(rows),fileDate=guildFilenameDate(file.name);if(header<0)throw Error('没有有效记录');const fileTotals=new Map();let counted=0,missing=0;for(const row of rows.slice(header+1)){const values=row.map(v=>String(v??'').trim()),first=values.find(Boolean)||'';if(!first||/^(合计|总计)$/i.test(first))continue;const date=(column>=0?guildDate(row[column]):'')||fileDate;if(!date){missing++;continue;}fileTotals.set(date,(fileTotals.get(date)||0)+1);counted++;}if(!counted)throw Error(column>=0?'未识别到有效日期':'表内没有日期列，文件名中也没有完整日期');for(const [date,count] of fileTotals)guildTotals.set(date,(guildTotals.get(date)||0)+count);guildTotalRecords+=counted;guildFilesRead++;guildLoadedFiles.add(fileKey);if(missing)problems.push(`${file.name} 有 ${missing} 条记录缺少日期`);}catch(e){problems.push(`${file.name}：${e.message||'读取失败'}`);}}guildSummary=[...guildTotals].map(([date,count])=>({date,count})).sort((a,b)=>a.date.localeCompare(b.date));if(!guildSummary.length){$('guildStatus').textContent=problems.join('；')||'没有可统计的公会记录。';$('guildStatus').className='status error';return;}renderGuildSummary(problems,duplicates);}
     function clearGuildSummary(){guildSummary=[];guildTotals=new Map();guildLoadedFiles=new Set();guildFilesRead=0;guildTotalRecords=0;$('guildFileInput').value='';$('guildBody').innerHTML='';$('guildResult').classList.remove('show');$('guildStatus').textContent='统计已清空，可以重新添加文件。';$('guildStatus').className='status';}
+    // Recharge analysis reuses the local file readers; imported data stays in memory.
+    const rechargeKinds=[{key:'iap',name:'内购',color:'#146c5b'},{key:'agent',name:'代充',color:'#326bb3'},{key:'exchange',name:'兑换',color:'#a9690c'}];
+    const rechargeValueKeys=rechargeKinds.flatMap(k=>[k.key+'People',k.key+'Coins']);
+    const rechargeDecimal=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+    let rechargeRows=[],rechargeBusy=false;
+    const rechargeStatus=(text,bad=false)=>{$('rechargeStatus').textContent=text;$('rechargeStatus').className='status'+(bad?' error':'');};
+    function rechargeTextRows(text){
+      text=String(text).replace(/^\uFEFF/,'');
+      if(!text.trim())throw Error('请先粘贴包含表头的充值数据。');
+      // A title row may contain no delimiters. Inspect several lines, preferring tabs from Excel.
+      const sample=text.split(/\r?\n/).slice(0,30).join('\n');
+      if(sample.includes('\t'))return csvRows('x\tx\n'+text).slice(1);
+      const counts={',':0,';':0};let quoted=false;
+      for(let i=0;i<sample.length;i++){if(sample[i]==='"'){if(quoted&&sample[i+1]==='"'){i++;continue;}quoted=!quoted;}else if(!quoted&&sample[i] in counts)counts[sample[i]]++;}
+      const delimiter=counts[';']>counts[',']?';':',';
+      return csvRows('x'+delimiter+'x\n'+text).slice(1);
+    }
+    function rechargeHeader(rows){
+      const clean=v=>normalize(v).replace(/[（）()：:]/g,'');
+      for(let r=0;r<Math.min(rows.length,60);r++){
+        const heads=Array.from(rows[r],clean),prior=Array.from(rows[r-1]||[],clean);
+        const date=heads.findIndex(x=>['日期','统计日期','充值日期','date'].includes(x));
+        if(date<0)continue;
+        const columns={date,period:heads.findIndex(x=>['周期','统计周期','周次','period'].includes(x)),total:-1};
+        let group='';
+        for(let c=0;c<heads.length;c++){
+          if(prior[c])group=prior[c];
+          const name=heads[c],direct=rechargeKinds.find(k=>name.includes(k.name)),kind=direct||rechargeKinds.find(k=>group.includes(k.name));
+          if(kind&&/(人数|人次|金币)/.test(name)){
+            if(/人数|人次/.test(name))columns[kind.key+'People']=c;
+            else if(/金币/.test(name))columns[kind.key+'Coins']=c;
+          }
+          if(!direct&&(/^(总金币|金币总数|总充值金币|合计金币|总计金币|总数|总计|合计)$/.test(name)||(/^(总数|总计|合计)$/.test(group)&&name==='金币')))columns.total=c;
+        }
+        if(rechargeValueKeys.every(key=>Number.isInteger(columns[key])))return {row:r,columns};
+      }
+      throw Error('未识别到完整表头。请包含日期，以及内购、代充、兑换各自的人数和金币列；可使用单层或两层表头。');
+    }
+    function rechargeDate(value){
+      const text=String(value??'').trim();
+      if(/^\d{5}(?:\.\d+)?$/.test(text)&&Number(text)>=20000&&Number(text)<=100000){const date=guildDate(text);if(date)return date;}
+      const full=text.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/);
+      if(full){const date=validDateKey(full[1],full[2],full[3]);if(date)return date;}
+      const short=text.match(/^(\d{1,2})[-/.月](\d{1,2})日?$/);
+      if(short&&validDateKey(2000,short[1],short[2]))return `${String(short[1]).padStart(2,'0')}-${String(short[2]).padStart(2,'0')}`;
+      throw Error(`无法识别日期“${text}”，请使用 11月16日、11-16 或 2026-11-16。`);
+    }
+    function rechargeNumber(value,label){
+      const raw=String(value??'').trim(),text=raw.replace(/[,，\s]/g,'');
+      if(!text||!/^\+?\d+(?:\.0+)?$/.test(text))throw Error(`${label}缺失或不是非负整数，请检查原表（空值不会当作 0）。`);
+      const n=Number(text);
+      if(!Number.isSafeInteger(n))throw Error(`${label}超出可精确计算的范围。`);
+      return n;
+    }
+    function rechargeSum(values){const n=values.reduce((a,b)=>a+b,0);if(!Number.isSafeInteger(n))throw Error('汇总数值超出可精确计算的范围，请缩小数据范围。');return n;}
+    function prepareRecharge(rows){
+      const {row:header,columns:c}=rechargeHeader(rows),result=[];let period='';
+      for(let i=header+1;i<rows.length;i++){
+        const row=rows[i];if(!row.some(v=>String(v??'').trim()))continue;
+        const dateValue=String(row[c.date]??'').trim(),periodValue=c.period>=0?String(row[c.period]??'').trim():'';
+        if([dateValue,periodValue].some(v=>/^(?:本周|本月|本期)?(?:小计|合计|总计|汇总)(?:[（(].*)?$/.test(v)))continue;
+        if(['日期','统计日期','充值日期','date'].includes(normalize(dateValue)))continue;
+        if(!dateValue){
+          if(rechargeValueKeys.some(key=>String(row[c[key]]??'').trim()))throw Error(`第 ${i+1} 行有充值数值但缺少日期，请补全后再导入。`);
+          continue;
+        }
+        try{
+          const item={date:rechargeDate(dateValue),period:periodValue||period};
+          if(periodValue)period=periodValue;
+          for(const kind of rechargeKinds){item[kind.key+'People']=rechargeNumber(row[c[kind.key+'People']],kind.name+'人数');item[kind.key+'Coins']=rechargeNumber(row[c[kind.key+'Coins']],kind.name+'金币');}
+          item.computed=rechargeSum(rechargeKinds.map(k=>item[k.key+'Coins']));
+          item.supplied=c.total>=0&&String(row[c.total]??'').trim()!=='';
+          item.total=item.supplied?rechargeNumber(row[c.total],'总金币'):item.computed;
+          item.difference=item.total-item.computed;
+          result.push(item);
+        }catch(e){throw Error(`第 ${i+1} 行：${e.message}`);}
+      }
+      if(!result.length)throw Error('没有可分析的每日充值数据。');
+      return result;
+    }
+    function mergeRecharge(incoming){
+      const map=new Map(rechargeRows.map(x=>[x.date,x]));let duplicates=0;
+      const comparable=[...rechargeValueKeys,'total'];
+      for(const item of incoming){const old=map.get(item.date);if(old){if(!comparable.every(key=>old[key]===item[key]))throw Error(`${item.date} 已有不同数据。请核对日期；需要替换时先清空充值数据再重新导入。`);duplicates++;continue;}map.set(item.date,item);}
+      const merged=[...map.values()].sort((a,b)=>a.date.localeCompare(b.date));
+      if(new Set(merged.map(x=>x.date.length)).size>1)throw Error('带年份和不带年份的日期不能混合统计，请统一日期格式，避免重复或排序错误。');
+      // Validate all totals before replacing the last valid result.
+      for(const key of [...rechargeValueKeys,'total','computed'])rechargeSum(merged.map(x=>x[key]));
+      return {rows:merged,added:merged.length-rechargeRows.length,duplicates};
+    }
+    function rechargeChart(){
+      const rows=rechargeRows,width=880,height=300,left=82,right=24,top=25,bottom=49,w=width-left-right,h=height-top-bottom;
+      const series=[{key:'total',name:'总金币',color:'#7048a5'},...rechargeKinds.map(k=>({key:k.key+'Coins',name:k.name,color:k.color}))];
+      const maximum=Math.max(1,...rows.map(x=>Math.max(...series.map(s=>x[s.key]))));
+      const x=i=>left+(rows.length===1?w/2:i*w/(rows.length-1)),y=v=>top+h-v/maximum*h;
+      const compact=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1});
+      let svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="rechargeChartTitle rechargeChartDesc"><title id="rechargeChartTitle">每日充值金币趋势</title><desc id="rechargeChartDesc">显示总金币、内购、代充和兑换。各日准确数值见下方每日明细；点位按日期顺序等距排列。</desc>`;
+      for(let i=0;i<=4;i++){const value=maximum*i/4,py=y(value);svg+=`<line x1="${left}" y1="${py}" x2="${width-right}" y2="${py}" stroke="#e4ebe8"/><text x="${left-10}" y="${py+4}" text-anchor="end" fill="#697675" font-size="12">${compact.format(value)}</text>`;}
+      const labels=new Set([0,rows.length-1]);for(let i=1;i<5;i++)labels.add(Math.floor(i*(rows.length-1)/5));
+      for(const i of labels)svg+=`<text x="${x(i)}" y="${height-19}" text-anchor="middle" fill="#697675" font-size="12">${escape(rows[i].date)}</text>`;
+      for(const s of series){svg+=`<polyline fill="none" stroke="${s.color}" stroke-width="${s.key==='total'?3:2}" stroke-linejoin="round" points="${rows.map((row,i)=>`${x(i)},${y(row[s.key])}`).join(' ')}"/>`;svg+=rows.map((row,i)=>`<circle cx="${x(i)}" cy="${y(row[s.key])}" r="3" fill="${s.color}"><title>${escape(row.date)} ${s.name}：${money.format(row[s.key])} 金币</title></circle>`).join('');}
+      $('rechargeLegend').innerHTML=series.map(s=>`<span><i class="recharge-dot" style="background:${s.color}"></i>${s.name}</span>`).join('');
+      $('rechargeChart').innerHTML=svg+'</svg>';
+    }
+    function renderRecharge(){
+      const rows=rechargeRows,total=rechargeSum(rows.map(x=>x.total)),channelTotal=rechargeSum(rows.map(x=>x.computed)),mismatches=rows.filter(x=>x.difference!==0).length,calculated=rows.filter(x=>!x.supplied).length;
+      $('rechargeTotal').textContent=money.format(total);$('rechargeDays').textContent=money.format(rows.length);$('rechargeAverage').textContent=rechargeDecimal.format(total/rows.length);$('rechargeMismatch').textContent=money.format(mismatches);
+      $('rechargeRange').textContent=`${rows[0].date} 至 ${rows.at(-1).date} · 共 ${rows.length} 天${rows[0].date.length===5?' · 未提供年份，仅按月日排列':''}${calculated?` · ${calculated} 天总数由渠道求和计算`:''}`;
+      $('rechargeChannels').innerHTML=rechargeKinds.map(k=>{const coins=rechargeSum(rows.map(x=>x[k.key+'Coins'])),people=rechargeSum(rows.map(x=>x[k.key+'People'])),share=channelTotal?coins/channelTotal*100:0;return `<div class="recharge-channel"><b><i class="recharge-dot" style="background:${k.color}"></i>${k.name}</b><strong>${money.format(coins)} <small>金币</small></strong><p>金币占比 ${share.toFixed(2)}%</p><div class="recharge-share" aria-hidden="true"><span style="width:${share}%;background:${k.color}"></span></div><p>累计 ${money.format(people)} 人次</p><p>人均金币 ${people?rechargeDecimal.format(coins/people):'—（人数为 0）'}</p></div>`;}).join('');
+      $('rechargeBody').innerHTML=rows.map(row=>`<tr${row.difference?' class="over"':''}><td>${escape(row.date)}</td><td>${escape(row.period||'—')}</td>${rechargeValueKeys.map(key=>`<td class="number">${money.format(row[key])}</td>`).join('')}<td class="number">${money.format(row.total)}</td><td class="number">${money.format(row.difference)}</td><td>${row.difference?'总数不一致':row.supplied?'一致':'自动求和'}</td></tr>`).join('');
+      rechargeChart();$('rechargeResult').hidden=false;
+    }
+    async function importRecharge(source,label,isFile=false){
+      if(rechargeBusy)return;rechargeBusy=true;
+      const controls=['rechargeFileInput','analyzeRechargeButton','clearRechargeButton','copyRechargeButton'];controls.forEach(id=>$(id).disabled=true);
+      $('rechargeResult').setAttribute('aria-busy','true');rechargeStatus('正在本地读取充值数据…');
+      try{
+        const rows=isFile?await rowsFromFile(source):rechargeTextRows(source),merged=mergeRecharge(prepareRecharge(rows));
+        rechargeRows=merged.rows;renderRecharge();
+        const mismatches=rechargeRows.filter(x=>x.difference!==0).length;
+        rechargeStatus(`已分析${label}，新增 ${merged.added} 天，累计 ${rechargeRows.length} 天。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}${mismatches?`有 ${mismatches} 天总数不一致，请查看标红明细。`:''}可继续添加其他日期的数据。`,!!mismatches);
+      }catch(e){rechargeStatus(`${e.message||'读取充值数据失败。'}${rechargeRows.length?' 当前保留上次成功导入的结果。':''}`,true);}
+      finally{rechargeBusy=false;controls.forEach(id=>$(id).disabled=false);$('rechargeResult').removeAttribute('aria-busy');$('rechargeFileInput').value='';}
+    }
+    $('rechargeFileInput').addEventListener('change',e=>{const file=e.target.files[0];if(file)importRecharge(file,file.name,true);});
+    $('analyzeRechargeButton').onclick=()=>importRecharge($('rechargePaste').value,'粘贴数据');
+    const rechargeZone=$('rechargeDropZone');
+    ['dragenter','dragover'].forEach(t=>rechargeZone.addEventListener(t,e=>{e.preventDefault();rechargeZone.classList.add('drag');}));
+    ['dragleave','drop'].forEach(t=>rechargeZone.addEventListener(t,e=>{e.preventDefault();rechargeZone.classList.remove('drag');}));
+    rechargeZone.addEventListener('drop',e=>{if(e.dataTransfer.files.length>1){rechargeStatus('请每次导入一份充值表，分析后可继续添加。',true);return;}const file=e.dataTransfer.files[0];if(file)importRecharge(file,file.name,true);});
+    $('clearRechargeButton').onclick=()=>{rechargeRows=[];$('rechargeFileInput').value='';$('rechargePaste').value='';$('rechargeResult').hidden=true;['rechargeBody','rechargeChannels','rechargeChart','rechargeLegend'].forEach(id=>$(id).replaceChildren());rechargeStatus('充值数据已清空，可以重新导入。');};
+    $('copyRechargeButton').onclick=async()=>{
+      const safeCell=v=>String(v).replace(/^[=+@-]/,"'$&").replace(/[\t\r\n]/g,' ');
+      const text=['日期\t周期\t内购人数\t内购金币\t代充人数\t代充金币\t兑换人数\t兑换金币\t总金币\t差额\t核对',...rechargeRows.map(row=>[row.date,safeCell(row.period),...rechargeValueKeys.map(key=>row[key]),row.total,row.difference,row.difference?'总数不一致':row.supplied?'一致':'自动求和'].join('\t'))].join('\n');
+      try{await copyText(text);rechargeStatus(`已复制 ${rechargeRows.length} 天的充值明细，可粘贴回表格。`);}catch{rechargeStatus('复制失败，请检查浏览器是否允许复制。',true);}
+    };
     function summarize(rows, filename) {
       if(rows.length<2)throw Error('报表没有可用数据。'); const headerIndex=rows.findIndex(row=>row.some(v=>required.game.map(normalize).includes(normalize(v))));if(headerIndex<0)throw Error('未找到“游戏名称”列。请确认导出的是游戏统计报表。');const heads=rows[headerIndex].map(normalize); const find=names=>heads.findIndex(h=>names.map(normalize).includes(h)); const game=find(required.game), count=find(required.count), input=find(required.input), output=find(required.output); if([game,input,output].some(i=>i<0))throw Error('未找到“游戏名称、投入、产出”列。请确认导出的是游戏统计报表。');
       const groups=new Map(); let records=0,totalPeople=0,totalInput=0,totalOutput=0; for(const row of rows.slice(headerIndex+1)){const name=String(row[game]??'').trim();if(!name||/^(合计|总计)$/i.test(name))continue;const i=number(row[input]),o=number(row[output]),people=count>=0?number(row[count]):1;const key=normalize(name),item=groups.get(key)||{name,input:0,output:0,count:0};item.input+=i;item.output+=o;item.count+=people;groups.set(key,item);records++;totalPeople+=people;totalInput+=i;totalOutput+=o;}
