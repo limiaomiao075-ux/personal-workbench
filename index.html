@@ -631,15 +631,16 @@
       start.value=rechargeSelectionStart;end.value=rechargeSelectionEnd;$('rechargeRangePicker').hidden=false;$('rechargeResult').hidden=true;
     }
     async function importRecharge(source,label,isFile=false){
-      if(rechargeBusy)return;rechargeBusy=true;
-      const controls=['rechargeFileInput','analyzeRechargeButton','clearRechargeButton','copyRechargeButton','runRechargeAnalysis'];controls.forEach(id=>$(id).disabled=true);
+      if(rechargeBusy){rechargeStatus('正在读取上一份数据，请等待读取完成后再导入。');return;}rechargeBusy=true;
+      const controls=['analyzeRechargeButton','copyRechargeButton','runRechargeAnalysis'];controls.forEach(id=>$(id).disabled=true);
       $('rechargeResult').setAttribute('aria-busy','true');rechargeStatus('正在本地读取充值数据…');
       try{
-        const imported=isFile?await rechargeFileRows(source):{rows:prepareRecharge(rechargeTextRows(source)),sheets:0},merged=mergeRecharge(imported.rows);
+        let timer;const task=isFile?rechargeFileRows(source):Promise.resolve({rows:prepareRecharge(rechargeTextRows(source)),sheets:0});
+        const imported=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('读取超过 45 秒。文件仍只在本地处理；请检查网络磁盘同步状态，或重新加载页面后重试。')),45000);})]).finally(()=>clearTimeout(timer)),merged=mergeRecharge(imported.rows);
         rechargeRows=merged.rows;updateRechargeDateBounds();
         rechargeStatus(`已读取${label}${isFile&&imported.sheets>1?`（检查 ${imported.sheets} 个工作表）`:''}，共 ${rechargeRows.length} 天。请先选开始、结束日期，再点击“开始分析”。${merged.duplicates?`已跳过 ${merged.duplicates} 条相同日期的重复数据。`:''}`);
       }catch(e){rechargeStatus(`${e.message||'读取充值数据失败。'}${rechargeRows.length?' 当前保留上次成功导入的结果。':''}`,true);}
-      finally{rechargeBusy=false;controls.forEach(id=>$(id).disabled=false);$('rechargeResult').removeAttribute('aria-busy');$('rechargeFileInput').value='';}
+      finally{rechargeBusy=false;controls.forEach(id=>$(id).disabled=false);$('rechargeResult').removeAttribute('aria-busy');}
     }
     $('rechargeFileInput').addEventListener('change',e=>{const file=e.target.files[0];if(file)importRecharge(file,file.name,true);});
     $('analyzeRechargeButton').onclick=()=>importRecharge($('rechargePaste').value,'粘贴数据');
